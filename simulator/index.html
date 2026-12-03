@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Knee Gait Simulator</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* Layout: leg stage left, controls and live readouts right; wraps to one column on phones */
+:root{--bg:#f3f5f6;--panel:#ffffff;--fg:#14232b;--muted:#5c6f78;--line:#d5dde1;--accent:#0b7a75;--bone:#c9d3d8;--phone:#2a3b45;--ok:#1f8a4c;--bad:#c4452d;--band:rgba(11,122,117,.14);--sig:#0b7a75;--sig2:#c4752d;--head:'Space Grotesk',system-ui,sans-serif;--body:'Inter',system-ui,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1a20;--panel:#15252d;--fg:#e4edf0;--muted:#93a8b1;--line:#27404b;--accent:#3cc4bb;--bone:#3a525d;--phone:#a9bfc9;--ok:#4cc27d;--bad:#ff7a5f;--band:rgba(60,196,187,.16);--sig:#3cc4bb;--sig2:#f0a35e;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e1a20;--panel:#15252d;--fg:#e4edf0;--muted:#93a8b1;--line:#27404b;--accent:#3cc4bb;--bone:#3a525d;--phone:#a9bfc9;--ok:#4cc27d;--bad:#ff7a5f;--band:rgba(60,196,187,.16);--sig:#3cc4bb;--sig2:#f0a35e;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:var(--body);padding-block:20px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1080px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+h1{font:700 1.6rem/1.15 var(--head);margin:0;text-wrap:balance}
+.sub{color:var(--muted);margin:4px 0 0;font-size:.92rem;max-width:68ch;line-height:1.5}
+.grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:16px}
+@media(max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0}
+.panel h2{font:600 .72rem var(--body);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 10px}
+.col{display:flex;flex-direction:column;gap:16px;min-width:0}
+svg#leg{width:100%;height:auto;display:block;max-height:480px}
+.row{display:grid;grid-template-columns:minmax(0,9.5rem) minmax(0,1fr) 3.6rem;gap:10px;align-items:center;margin:8px 0;font-size:.88rem}
+.row output{font-variant-numeric:tabular-nums;text-align:right;color:var(--muted)}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}
+button{font:500 .85rem var(--body);background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:7px;padding:7px 12px;cursor:pointer}
+button:hover{border-color:var(--accent)}button.on{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+canvas{width:100%;height:190px;display:block}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:.78rem;color:var(--muted);margin-top:6px}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+table{width:100%;border-collapse:collapse;font-size:.86rem;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:500;font-size:.75rem}
+.tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:.75rem;font-weight:600}
+.within{color:var(--ok);border:1px solid var(--ok)}.outside{color:var(--bad);border:1px solid var(--bad)}.wait{color:var(--muted);border:1px solid var(--line)}
+.note{font-size:.78rem;color:var(--muted);line-height:1.5;margin:8px 0 0}
+.hidden-manual{display:none}
+</style>
+<style>body{margin:0;font-size:14px}</style>
+</head>
+<body>
+<div class="wrap">
+<header><h1>Knee Gait Simulator</h1>
+<p class="sub">A virtual version of the two-phone setup. One phone sits above the knee, one below. The page builds the knee angle from their difference and checks it against the same safe zones as <code>analyze_knee_pair.m</code>.</p></header>
+<div class="grid">
+<div class="col"><section class="panel"><h2>Leg, side view</h2>
+<svg id="leg" viewBox="0 0 320 440" role="img" aria-label="Side view of a leg with a phone above and below the knee"></svg>
+<p class="note">Facing right. Teal phone: thigh. Orange phone: shank. Knee flexion = thigh angle minus shank angle.</p></section></div>
+<div class="col">
+<section class="panel"><h2>Mode and presets</h2>
+<div class="btns"><button id="mWalk" class="on">Simulated walk</button><button id="mPose">Pose by hand</button></div>
+<div class="btns" id="presets"><button data-p="healthy">Healthy</button><button data-p="stiff">Stiff knee</button><button data-p="irregular">Irregular gait</button><button data-p="drift">Sensor drift</button></div>
+<div id="walkCtl">
+<div class="row"><label for="peak">Peak knee flexion</label><input id="peak" type="range" min="20" max="90" value="60"><output id="peakO"></output></div>
+<div class="row"><label for="stride">Stride time</label><input id="stride" type="range" min="0.7" max="2" step="0.05" value="1.1"><output id="strideO"></output></div>
+<div class="row"><label for="vari">Stride variability</label><input id="vari" type="range" min="0" max="15" step="0.5" value="1.5"><output id="variO"></output></div>
+<div class="row"><label for="noise">Sensor noise</label><input id="noise" type="range" min="0" max="8" step="0.5" value="1"><output id="noiseO"></output></div>
+<div class="row"><label for="drift">Gyro drift</label><input id="drift" type="range" min="0" max="3" step="0.1" value="0"><output id="driftO"></output></div></div>
+<div id="poseCtl" class="hidden-manual">
+<div class="row"><label for="th">Thigh phone angle</label><input id="th" type="range" min="-30" max="60" value="10"><output id="thO"></output></div>
+<div class="row"><label for="sh">Shank phone angle</label><input id="sh" type="range" min="-60" max="60" value="10"><output id="shO"></output></div></div>
+</section>
+<section class="panel"><h2>Knee flexion, last 6 seconds</h2><canvas id="cv" aria-label="Knee flexion over time"></canvas>
+<div class="legend"><span><i class="sw" style="background:var(--sig)"></i>knee angle</span><span><i class="sw" style="background:var(--band)"></i>safe peak band 50-70 deg</span><span><i class="sw" style="background:var(--sig2)"></i>detected peaks</span></div></section>
+<section class="panel"><h2>Safe-zone check</h2><table><thead><tr><th>Measure</th><th>Value</th><th>Range</th><th>Status</th></tr></thead><tbody id="tb"></tbody></table>
+<p class="note">Ranges are approximate textbook values, not clinical limits. This is a movement screen, not a diagnosis.</p></section>
+</div></div></div>
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)};
+var FS=50,DT=1/FS,HIST=20*FS;
+var ZONES=[["Peak knee flexion","peak",50,70,"deg"],["Range of motion","rom",50,70,"deg"],["Stride time","st",1.0,1.5,"s"],["Stride variability","cv",0,4,"%"],["Cadence","cad",80,120,"steps/min"]];
+var P={peak:60,stride:1.1,vari:1.5,noise:1,drift:0},mode="walk";
+var phase=0,curStride=P.stride,t=0,driftAcc=0,knee=[],tm=[],kn=0,thN=10,shN=10;
+function g(p,c,w){var d=p-c;d-=Math.round(d);return Math.exp(-d*d/(2*w*w))}
+function kneeAt(p){return 3+12*g(p,.13,.05)+(P.peak-3)*g(p,.72,.085)}
+function rnd(){var u=0;for(var i=0;i<6;i++)u+=Math.random();return (u-3)/Math.sqrt(.5)}
+function bind(id,key){var el=$(id),o=$(id+"O");function u(){P[key]=parseFloat(el.value);var s=key=="stride"?" s":key=="vari"?" %":key=="drift"?" deg/s":key=="noise"?" deg":" deg";o.textContent=P[key]+s}el.addEventListener("input",u);u();return function(){el.value=P[key];u()}}
+var syncs=[bind("peak","peak"),bind("stride","stride"),bind("vari","vari"),bind("noise","noise"),bind("drift","drift")];
+function pose(id){var el=$(id),o=$(id+"O");function u(){o.textContent=el.value+" deg"}el.addEventListener("input",u);u()}pose("th");pose("sh");
+var PRE={healthy:{peak:60,stride:1.1,vari:1.5,noise:1,drift:0},stiff:{peak:35,stride:1.3,vari:2,noise:1,drift:0},irregular:{peak:58,stride:1.2,vari:10,noise:1.5,drift:0},drift:{peak:60,stride:1.1,vari:1.5,noise:1,drift:1.5}};
+Array.prototype.forEach.call(document.querySelectorAll("#presets button"),function(b){b.addEventListener("click",function(){var s=PRE[b.dataset.p];for(var k in s)P[k]=s[k];syncs.forEach(function(f){f()});setMode("walk");reset()})});
+function setMode(m){mode=m;$("mWalk").className=m=="walk"?"on":"";$("mPose").className=m=="pose"?"on":"";$("walkCtl").className=m=="walk"?"":"hidden-manual";$("poseCtl").className=m=="pose"?"":"hidden-manual"}
+$("mWalk").onclick=function(){setMode("walk")};$("mPose").onclick=function(){setMode("pose")};
+function reset(){knee=[];tm=[];t=0;phase=0;driftAcc=0}
+/* leg drawing */
+var NS="http://www.w3.org/2000/svg",svg=$("leg"),L1=170,L2=170,HX=150,HY=40;
+function el(n,a,p){var e=document.createElementNS(NS,n);for(var k in a)e.setAttribute(k,a[k]);(p||svg).appendChild(e);return e}
+var thigh=el("line",{stroke:"var(--bone)","stroke-width":34,"stroke-linecap":"round"}),shank=el("line",{stroke:"var(--bone)","stroke-width":26,"stroke-linecap":"round"});
+var foot=el("line",{stroke:"var(--bone)","stroke-width":16,"stroke-linecap":"round"});
+var kc=el("circle",{r:19,fill:"var(--panel)",stroke:"var(--bone)","stroke-width":3}),hc=el("circle",{r:6,fill:"var(--muted)"});
+var arc=el("path",{fill:"none",stroke:"var(--accent)","stroke-width":3});
+var pT=el("rect",{width:22,height:52,rx:4,fill:"var(--phone)",stroke:"var(--sig)","stroke-width":3}),pS=el("rect",{width:22,height:52,rx:4,fill:"var(--phone)",stroke:"var(--sig2)","stroke-width":3});
+var lab=el("text",{"font-size":22,"font-weight":700,fill:"var(--fg)","font-family":"Space Grotesk,sans-serif"});
+function dir(a){var r=a*Math.PI/180;return[Math.sin(r),Math.cos(r)]}
+function draw(th,sh){
+ var d1=dir(th),k=[HX+L1*d1[0],HY+L1*d1[1]],d2=dir(sh),a=[k[0]+L2*d2[0],k[1]+L2*d2[1]];
+ var f=dir(sh+90);
+ thigh.setAttribute("x1",HX);thigh.setAttribute("y1",HY);thigh.setAttribute("x2",k[0]);thigh.setAttribute("y2",k[1]);
+ shank.setAttribute("x1",k[0]);shank.setAttribute("y1",k[1]);shank.setAttribute("x2",a[0]);shank.setAttribute("y2",a[1]);
+ foot.setAttribute("x1",a[0]);foot.setAttribute("y1",a[1]);foot.setAttribute("x2",a[0]+f[0]*42);foot.setAttribute("y2",a[1]+f[1]*42);
+ kc.setAttribute("cx",k[0]);kc.setAttribute("cy",k[1]);hc.setAttribute("cx",HX);hc.setAttribute("cy",HY);
+ function ph(r,m,ang,x0,y0,x1,y1){var cx=(x0+x1)/2-d1[1]*0,mx=x0+(x1-x0)*.5,my=y0+(y1-y0)*.5,off=24;var n=dir(ang-90);r.setAttribute("x",-11);r.setAttribute("y",-26);r.setAttribute("transform","translate("+(mx+n[0]*0-dir(ang)[1]*-off*-1)+" "+(my)+") rotate("+(-ang)+")")}
+ var mT=[(HX+k[0])/2,(HY+k[1])/2],mS=[(k[0]+a[0])/2,(k[1]+a[1])/2];
+ pT.setAttribute("x",-11);pT.setAttribute("y",-26);pT.setAttribute("transform","translate("+(mT[0]-0)+" "+mT[1]+") rotate("+(-th)+")");
+ pS.setAttribute("x",-11);pS.setAttribute("y",-26);pS.setAttribute("transform","translate("+(mS[0]-0)+" "+mS[1]+") rotate("+(-sh)+")");
+ var kf=th-sh,r0=34,s=dir(th+180),e=dir(sh+180);
+ arc.setAttribute("d","M"+(k[0]+s[0]*r0)+" "+(k[1]+s[1]*r0)+" A"+r0+" "+r0+" 0 0 "+(kf>=0?1:0)+" "+(k[0]+e[0]*r0)+" "+(k[1]+e[1]*r0));
+ lab.setAttribute("x",k[0]+30);lab.setAttribute("y",k[1]-8);lab.textContent=Math.round(kf)+"°";
+}
+/* chart and features */
+var cv=$("cv"),cx=cv.getContext("2d");
+function css(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()}
+function peaks(){var out=[],w=Math.round(.3*FS);for(var i=w;i<knee.length-w;i++){var v=knee[i];if(v<25)continue;var ok=true;for(var j=-w;j<=w;j++)if(knee[i+j]>v){ok=false;break}if(ok&&(!out.length||tm[i]-tm[out[out.length-1]]>.6))out.push(i)}return out}
+function features(pk){if(pk.length<4)return null;var st=[],pv=[],rom=[];for(var i=0;i<pk.length;i++){var ix=pk[i];pv.push(knee[ix]);var mn=1e9,w=Math.round(.6*FS);for(var j=Math.max(0,ix-w);j<Math.min(knee.length,ix+w);j++)mn=Math.min(mn,knee[j]);rom.push(knee[ix]-mn);if(i)st.push(tm[ix]-tm[pk[i-1]])}
+ function mean(a){return a.reduce(function(x,y){return x+y},0)/a.length}var ms=mean(st),sd=Math.sqrt(mean(st.map(function(x){return(x-ms)*(x-ms)})));return{peak:mean(pv),rom:mean(rom),st:ms,cv:100*sd/ms,cad:120/ms}}
+function chart(pk){var dpr=window.devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;if(cv.width!=W*dpr){cv.width=W*dpr;cv.height=H*dpr}cx.setTransform(dpr,0,0,dpr,0,0);cx.clearRect(0,0,W,H);
+ var ymin=-10,ymax=100,Y=function(v){return H-18-(v-ymin)/(ymax-ymin)*(H-26)},tt=6,N=tt*FS,n=knee.length,s0=Math.max(0,n-N);
+ cx.fillStyle=css("--band");cx.fillRect(34,Y(70),W-40,Y(50)-Y(70));cx.strokeStyle=css("--line");cx.fillStyle=css("--muted");cx.font="11px Inter,sans-serif";cx.lineWidth=1;
+ [0,30,60,90].forEach(function(v){cx.beginPath();cx.moveTo(34,Y(v));cx.lineTo(W,Y(v));cx.stroke();cx.fillText(v+"°",4,Y(v)+4)});
+ var X=function(i){return 34+(i-(n-N))/N*(W-40)};cx.strokeStyle=css("--sig");cx.lineWidth=2;cx.beginPath();for(var i=s0;i<n;i++){var x=X(i);i==s0?cx.moveTo(x,Y(knee[i])):cx.lineTo(x,Y(knee[i]))}cx.stroke();
+ cx.fillStyle=css("--sig2");pk.forEach(function(i){if(i>=s0){cx.beginPath();cx.arc(X(i),Y(knee[i]),4,0,7);cx.fill()}})}
+function table(f){var h="";ZONES.forEach(function(z){var v=f?f[z[1]]:null,tag='<span class="tag wait">collecting</span>';if(v!=null)tag=(v<z[2]||v>z[3])?'<span class="tag outside">outside</span>':'<span class="tag within">within</span>';h+="<tr><td>"+z[0]+"</td><td>"+(v==null?"-":v.toFixed(z[1]=="st"?2:1)+" "+z[4])+"</td><td>"+z[2]+" - "+z[3]+"</td><td>"+tag+"</td></tr>"});$("tb").innerHTML=h}
+var last=0,acc=0,tick=0;
+function step(ts){var dt=Math.min(.1,(ts-last)/1000||0);last=ts;
+ if(mode=="walk"){acc+=dt;while(acc>=DT){acc-=DT;t+=DT;driftAcc+=P.drift*DT;
+  phase+=DT/curStride;if(phase>=1){phase-=1;curStride=P.stride*(1+P.vari/100*rnd())}
+  var th=10+20*Math.cos(2*Math.PI*phase),kv=kneeAt(phase),sh=th-kv;
+  thN=th+P.noise*.5*rnd()+driftAcc;shN=sh+P.noise*.5*rnd();kn=thN-shN;
+  knee.push(kn);tm.push(t);if(knee.length>HIST){knee.shift();tm.shift()}}
+  draw(thN,shN)}
+ else{var th=parseFloat($("th").value),sh=parseFloat($("sh").value);kn=th-sh;draw(th,sh);knee=[];tm=[]}
+ if(++tick%4==0){var pk=mode=="walk"?peaks():[];chart(pk);table(mode=="walk"?features(pk):null)}
+ requestAnimationFrame(step)}
+table(null);requestAnimationFrame(step);
+})();
+</script>
+
+</body>
+</html>
