@@ -94,7 +94,7 @@ The classes (normal, stiff knee, irregular gait) are defined by our own simulato
 
 ## Team
 
-Tavleen Kaur, Ananya Mahesh, David Ofulue, Jacob Rybkin. ACM at UC Davis, Fall 2026 Hackathon.
+David Ofulue, Jacob Rybkin. ACM at UC Davis, Fall 2026 Hackathon.
 
 ## AI assistance
 
